@@ -1,13 +1,36 @@
 const mongoose = require('mongoose');
 
 const bookingSchema = new mongoose.Schema({
-    facility_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Facility', required: true },
-    user_email: { type: String, required: true },
-    booking_date: { type: Date, required: true },
-    time_slot: { type: String, required: true },
-    hours: { type: Number, required: true },
-    total_price: { type: Number, required: true },
-    status: { type: String, enum: ['pending', 'confirmed', 'cancelled'], default: 'pending' }
+    tutorId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Tutor',
+        required: true
+    },
+    tutorName: {
+        type: String,
+        required: true
+    },
+    studentName: {
+        type: String,
+        required: true
+    },
+    studentEmail: {
+        type: String,
+        required: true
+    },
+    phone: {
+        type: String,
+        required: true
+    },
+    bookingDate: {
+        type: Date,
+        required: true
+    },
+    status: {
+        type: String,
+        enum: ['pending', 'confirmed', 'cancelled'],
+        default: 'pending'
+    }
 }, {
     timestamps: true
 });

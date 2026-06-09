@@ -1,52 +1,68 @@
 const mongoose = require('mongoose');
 const Booking = require('../models/Booking');
-const Facility = require('../models/Facility');
+const Tutor = require('../models/Tutor');
 
 exports.createBooking = async (req, res) => {
     try {
-        const { facility_id, booking_date, time_slot, hours, total_price } = req.body;
-        if (!facility_id || !booking_date || !time_slot || !hours || !total_price) {
+        const { tutorId, studentName, phone, bookingDate } = req.body;
+
+        // Validation
+        if (!tutorId || !studentName || !phone || !bookingDate) {
             return res.status(400).json({ message: 'All booking fields are required' });
         }
-        if (!mongoose.Types.ObjectId.isValid(facility_id)) {
-            return res.status(400).json({ message: 'Invalid facility ID' });
+
+        if (!mongoose.Types.ObjectId.isValid(tutorId)) {
+            return res.status(400).json({ message: 'Invalid tutor ID' });
         }
-        const dateObj = new Date(booking_date);
+
+        const tutor = await Tutor.findById(tutorId);
+        if (!tutor) {
+            return res.status(404).json({ message: 'Tutor not found' });
+        }
+
+        const dateObj = new Date(bookingDate);
         if (isNaN(dateObj.getTime())) {
             return res.status(400).json({ message: 'Invalid booking date' });
         }
-        if (!req.user || !req.user.email) {
-            return res.status(401).json({ message: 'Authentication required' });
+
+        // BUSINESS RULE 1: Check if totalSlot = 0
+        if (tutor.totalSlot === 0) {
+            return res.status(400).json({ message: 'No available slots left.' });
         }
-        
-        // Prevent Duplicate Booking
+
+        // BUSINESS RULE 2: Check if current date is earlier than session start date
+        if (new Date() < new Date(tutor.sessionStartDate)) {
+            return res.status(400).json({ message: 'Booking is not available yet for this tutor.' });
+        }
+
+        // BUSINESS RULE 5: Prevent duplicate booking for the same tutor by the same student
         const existingBooking = await Booking.findOne({
-            facility_id,
-            booking_date: dateObj,
-            time_slot,
+            tutorId,
+            studentEmail: req.user.email,
             status: { $ne: 'cancelled' }
         });
 
         if (existingBooking) {
-            return res.status(400).json({ message: 'This time slot is already booked for this facility.' });
+            return res.status(400).json({ message: 'You have already booked this tutor.' });
         }
 
         const newBooking = new Booking({
-            facility_id,
-            user_email: req.user.email,
-            booking_date: dateObj,
-            time_slot,
-            hours,
-            total_price,
-            status: 'pending' // Default status
+            tutorId,
+            tutorName: tutor.tutorName,
+            studentName,
+            studentEmail: req.user.email,
+            phone,
+            bookingDate: dateObj,
+            status: 'pending'
         });
 
         await newBooking.save();
 
-        // Increment facility booking count
-        await Facility.findByIdAndUpdate(facility_id, { $inc: { booking_count: 1 } });
+        // BUSINESS RULE 3: Automatically reduce totalSlot by 1
+        tutor.totalSlot -= 1;
+        await tutor.save();
 
-        res.status(201).json({ success: true, message: 'Booking created successfully', booking: newBooking });
+        res.status(201).json({ success: true, message: 'Session booked successfully', booking: newBooking });
     } catch (error) {
         res.status(500).json({ message: 'Error creating booking', error: error.message });
     }
@@ -54,24 +70,58 @@ exports.createBooking = async (req, res) => {
 
 exports.cancelBooking = async (req, res) => {
     try {
-        const booking = await Booking.findById(req.params.id);
-        if (!booking) return res.status(404).json({ message: 'Booking not found' });
+        const bookingId = req.params.id;
+        
+        if (!bookingId) {
+            return res.status(400).json({ message: 'Booking ID is required' });
+        }
 
-        if (booking.user_email !== req.user.email && req.user.role !== 'admin') {
+        const booking = await Booking.findById(bookingId);
+        if (!booking) {
+            return res.status(404).json({ message: 'Booking not found' });
+        }
+
+        if (booking.studentEmail !== req.user.email && req.user.role !== 'admin') {
             return res.status(403).json({ message: 'Not authorized to cancel this booking' });
         }
 
+        // Prevent cancelling already cancelled bookings
+        if (booking.status === 'cancelled') {
+            return res.status(400).json({ message: 'Booking is already cancelled' });
+        }
+
+        // Update status to cancelled
         booking.status = 'cancelled';
         await booking.save();
-        res.status(200).json({ success: true, message: 'Booking cancelled successfully', booking });
+
+        // BUSINESS RULE: Restore totalSlot back to the tutor when booking is cancelled
+        const tutor = await Tutor.findById(booking.tutorId);
+        if (tutor) {
+            tutor.totalSlot += 1;
+            await tutor.save();
+            console.log(`✓ Restored slot for tutor ${tutor._id}. New totalSlot: ${tutor.totalSlot}`);
+        } else {
+            console.warn(`⚠ Tutor not found for booking ${bookingId}`);
+        }
+
+        console.log(`✓ Booking ${bookingId} cancelled by ${req.user.email}`);
+        res.status(200).json({ 
+            success: true, 
+            message: 'Booking cancelled successfully. The slot has been made available for other students.',
+            booking 
+        });
     } catch (error) {
-        res.status(500).json({ message: 'Error cancelling booking', error: error.message });
+        console.error('Cancel booking error:', error);
+        res.status(500).json({ 
+            message: 'Error cancelling booking', 
+            error: error.message 
+        });
     }
 };
 
 exports.getMyBookings = async (req, res) => {
     try {
-        const bookings = await Booking.find({ user_email: req.user.email }).populate('facility_id');
+        const bookings = await Booking.find({ studentEmail: req.user.email }).populate('tutorId');
         res.status(200).json({ success: true, bookings });
     } catch (error) {
         res.status(500).json({ message: 'Error fetching bookings', error: error.message });

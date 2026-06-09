@@ -27,7 +27,12 @@ const verifyToken = async (req, res, next) => {
             if (session) {
                 const user = await mongoose.connection.db.collection('user').findOne({ _id: session.userId || session.user_id });
                 if (user) {
-                    req.user = { email: user.email, role: user.role || 'user', id: user._id };
+                    req.user = { 
+                        email: user.email, 
+                        name: user.name,
+                        role: user.role || 'user', 
+                        id: user._id 
+                    };
                     return next();
                 }
             }
