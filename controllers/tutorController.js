@@ -94,7 +94,7 @@ exports.getAllTutors = async (req, res) => {
         }
 
         // Limit to 6 tutors with $limit
-        const tutors = await Tutor.find(query).limit(6);
+        const tutors = await Tutor.find(query).limit(20);
         res.status(200).json({ success: true, tutors });
     } catch (error) {
         res.status(500).json({ message: 'Error fetching tutors', error: error.message });
